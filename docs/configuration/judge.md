@@ -92,7 +92,7 @@ protection up on its next `nanotune judge configure`.
 | OpenRouter | `https://openrouter.ai/api/v1` |
 | OpenAI | `https://api.openai.com/v1` |
 | Anthropic | `https://api.anthropic.com/v1` |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta` |
 | Mistral | `https://api.mistral.ai/v1` |
 | Z.ai | `https://api.z.ai/api/paas/v4/` |
 | Z.ai Coding Subscription | `https://api.z.ai/api/coding/paas/v4/` |
@@ -100,6 +100,9 @@ protection up on its next `nanotune judge configure`.
 | Kimi Code | `https://api.kimi.com/coding/v1` |
 | MiniMax Coding Plan | `https://api.minimax.io/anthropic/v1` |
 | Poe | `https://api.poe.com/v1` |
+
+With `"sdkProvider": "google"`, use the native Gemini API URL above. The
+`/v1beta/openai` endpoint requires the OpenAI-compatible provider.
 
 ### Local Providers
 
