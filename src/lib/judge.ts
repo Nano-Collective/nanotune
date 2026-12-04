@@ -206,20 +206,96 @@ You MUST respond with valid JSON only, no other text:
 {"scores": {${criteriaNames}}, "overall": <number>, "reasoning": "<brief explanation>", "pass": <boolean>}`;
 }
 
-/** Parse the judge's JSON response, handling code blocks */
+type JudgeVerdict = {
+	overall?: unknown;
+	pass?: unknown;
+	reasoning?: unknown;
+	scores?: Record<string, unknown>;
+};
+
+function readVerdict(json: string): JudgeVerdict | undefined {
+	try {
+		const parsed: JudgeVerdict | null = JSON.parse(json);
+		if (
+			typeof parsed?.overall === 'number' ||
+			typeof parsed?.pass === 'boolean'
+		) {
+			return parsed;
+		}
+	} catch {
+		// Braces in prose and incomplete schema examples are not verdicts.
+	}
+	return undefined;
+}
+
+/** Find the closing brace without treating quoted braces as delimiters. */
+function objectEnd(text: string, start: number): number {
+	const tokens = /"(?:\\[\s\S]|[^"\\])*"|[{}]/g;
+	tokens.lastIndex = start;
+	let depth = 0;
+	for (let match = tokens.exec(text); match; match = tokens.exec(text)) {
+		if (match[0] === '{') depth++;
+		if (match[0] === '}') {
+			depth--;
+			if (depth === 0) return tokens.lastIndex;
+		}
+	}
+	return -1;
+}
+
+/** Parse the judge's JSON response, handling reasoning blocks, code blocks and surrounding text */
 export function parseJudgeResponse(
 	text: string,
 	criteria: JudgeCriteria[],
 	passThreshold: number,
 ): JudgeResult {
-	// Strip markdown code blocks if present
-	let jsonStr = text.trim();
-	const codeBlockMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)```/);
-	if (codeBlockMatch) {
-		jsonStr = codeBlockMatch[1].trim();
+	const plain: JudgeVerdict[] = [];
+	const fenced: JudgeVerdict[] = [];
+	const tokens = /<think>|<\/think>|```|\{/g;
+	for (let match = tokens.exec(text); match; match = tokens.exec(text)) {
+		const start = tokens.lastIndex;
+		switch (match[0]) {
+			case '<think>': {
+				const end = text.indexOf('</think>', start);
+				if (end < 0) tokens.lastIndex = text.length;
+				else tokens.lastIndex = end + '</think>'.length;
+				break;
+			}
+			case '</think>':
+				// Some providers omit the opening tag for the reasoning prefix.
+				plain.length = 0;
+				fenced.length = 0;
+				break;
+			case '```': {
+				const end = text.indexOf('```', start);
+				if (end < 0) {
+					tokens.lastIndex = text.length;
+					break;
+				}
+				tokens.lastIndex = end + 3;
+				const verdict = readVerdict(
+					text.slice(start, end).replace(/^json\s*/i, ''),
+				);
+				if (verdict) fenced.push(verdict);
+				break;
+			}
+			default: {
+				const end = objectEnd(text, match.index);
+				if (end < 0) break;
+				tokens.lastIndex = end;
+				const verdict = readVerdict(text.slice(match.index, end));
+				if (verdict) plain.push(verdict);
+			}
+		}
 	}
 
-	const parsed = JSON.parse(jsonStr);
+	// A fence can be an example when the model already gave a plain verdict.
+	// Accept a fenced verdict only as a fallback, and require uniqueness either way.
+	const candidates = plain.length > 0 ? plain : fenced;
+	if (candidates.length !== 1) {
+		throw new SyntaxError('Expected exactly one judge verdict');
+	}
+	const [parsed] = candidates;
 
 	// Extract and clamp scores
 	const criteriaScores: Record<string, number> = {};
