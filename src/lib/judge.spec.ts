@@ -175,6 +175,48 @@ test('parseJudgeResponse - determines pass from threshold when pass field missin
 	t.false(resultFail.pass);
 });
 
+test('parseJudgeResponse - ignores text around the JSON object', t => {
+	const json =
+		'{"scores": {"helpful": 9}, "overall": 9, "reasoning": "ok", "pass": true}';
+	const wrapped = [
+		`Here is my evaluation:\n${json}`,
+		`${json}\n\nLet me know if you need anything else.`,
+		`<think>\nThe format is {"overall": <number>}.\n</think>\n\n${json}`,
+		`<think>\n\`\`\`json\n{"overall": 1}\n\`\`\`\n</think>\n${json}`,
+		`Okay, scoring this.\n</think>\n\n${json}`,
+		`Let me evaluate.\n<think>The format is {"overall": <number>}.\n</think>\n${json}`,
+		`Let me evaluate.\n<think>\n\`\`\`json\n{"overall": 1}\n\`\`\`\n</think>\n${json}`,
+		`Scoring {helpful, accurate} below:\n${json}`,
+		`${json}\n\`\`\`json\n{"overall": 0}\n\`\`\``,
+		`${json}\n\`\`\`text\nScoring notes\n\`\`\``,
+	];
+
+	for (const response of wrapped) {
+		const result = parseJudgeResponse(response, [{name: 'helpful', description: ''}], 7);
+		t.is(result.score, 9, response);
+		t.true(result.pass, response);
+	}
+});
+
+test('parseJudgeResponse - rejects competing verdicts in the same format', t => {
+	const first = '{"overall": 9}';
+	const second = '{"overall": 1}';
+	t.throws(() => parseJudgeResponse(`${first}\n${second}`, [], 7));
+	t.throws(() =>
+		parseJudgeResponse(
+			`\`\`\`json\n${first}\n\`\`\`\n\`\`\`json\n${second}\n\`\`\``,
+			[],
+			7,
+		),
+	);
+});
+
+test('parseJudgeResponse - treats braces and markup in reasoning as string content', t => {
+	const reasoning = 'Used "{x}" as a placeholder and mentioned <think> and ```.';
+	const json = JSON.stringify({overall: 9, reasoning});
+	t.is(parseJudgeResponse(`Result: ${json}`, [], 7).reasoning, reasoning);
+});
+
 test('parseJudgeResponse - throws on invalid JSON', t => {
 	const criteria: JudgeCriteria[] = [{name: 'helpful', description: 'h'}];
 	t.throws(() => parseJudgeResponse('not json at all', criteria, 7));
